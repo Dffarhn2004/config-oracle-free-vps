@@ -20,5 +20,12 @@
   "sshPublicKeyPath": "ssh-key-2026-12-05.key.pub",
   "sshPrivateKeyPath": "ssh-key-2026-12-05.key",
   "ubuntuVersion": "24.04",
-  "enableLiveProvisioning": true
+  "enableLiveProvisioning": true,
+  "maxTotalLaunchAttempts": 20,
+  "maxConsecutiveRateLimits": 4,
+  "freeTierConfirmationMaxHours": 24,
+  "wahaImageArm64": "devlikeapro/waha:arm",
+  "wahaImageAmd64": "devlikeapro/waha:gows",
+  "wahaImageDigestArm64": "",
+  "wahaImageDigestAmd64": ""
 }
