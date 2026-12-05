@@ -42,7 +42,7 @@ function Invoke-CachedDryRun($Config) {
     Show-ProvisioningDryRun $Config
 }
 function Test-ShapeConfiguration($Candidate,$Discovery) {
-    if ($Candidate.shape -eq 'VM.Standard.E2.1.Micro') { return $Candidate.ocpus -eq 0.125 -and $Candidate.memoryGB -eq 1 }
+    if ($Candidate.shape -eq 'VM.Standard.E2.1.Micro') { return (@($Discovery.shapes | Where-Object name -eq $Candidate.shape).Count -gt 0 -and $Candidate.ocpus -eq 0.125 -and $Candidate.memoryGB -eq 1) }
     $s=$Discovery.shapes | Where-Object name -eq $Candidate.shape | Select-Object -First 1
     if (!$s -or !$s.ocpuOptions -or !$s.memoryOptions) { return $false }
     $cpu=$s.ocpuOptions; $mem=$s.memoryOptions
