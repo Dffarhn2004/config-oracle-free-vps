@@ -10,12 +10,22 @@ services:
       - .env
     environment:
       WHATSAPP_DEFAULT_ENGINE: GOWS
-      WAHA_API_KEY_EXCLUDE_PATH: health,ping
+      WHATSAPP_API_KEY_EXCLUDE_PATH: health,ping
+      WHATSAPP_SWAGGER_ENABLED: "false"
+      WAHA_DASHBOARD_ENABLED: "true"
+      WAHA_DASHBOARD_USERNAME: waha
+      WHATSAPP_FILES_FOLDER: /app/.media
       WAHA_LOG_FORMAT: JSON
       WAHA_LOG_LEVEL: info
       WAHA_PRINT_QR: "False"
     volumes:
       - ./sessions:/app/.sessions
+      - ./media:/app/.media
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     security_opt:
       - no-new-privileges:true
     healthcheck:
