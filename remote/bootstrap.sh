@@ -19,14 +19,23 @@ ufw default allow outgoing
 ufw allow "${ssh_port}/tcp"
 ufw deny 3000/tcp
 ufw --force enable
-install -d -m 0750 /opt/waha /opt/waha/sessions
-if ! swapon --show=NAME --noheadings | grep -q '^/swapfile$'; then
-  if ! fallocate -l 2G /swapfile; then dd if=/dev/zero of=/swapfile bs=1M count=2048 status=progress; fi
-  chmod 600 /swapfile
-  mkswap /swapfile
+install -d -m 0750 /opt/waha /opt/waha/sessions /opt/waha/media
+# Do not overwrite existing swap or an unrelated file. Swap is only supplemental.
+mem_kb="$(awk '/^MemTotal:/ {print $2}' /proc/meminfo)"
+if (( mem_kb < 4*1024*1024 )) && ! swapon --show=NAME --noheadings | grep -q .; then
+  if [[ -e /swapfile ]]; then
+    [[ "$(blkid -p -s TYPE -o value /swapfile || true)" == swap ]] || { echo 'Existing /swapfile is not verified swap; refusing overwrite.' >&2; exit 2; }
+  else
+    free_kb="$(df -Pk / | awk 'NR==2 {print $4}')"
+    (( free_kb > 3*1024*1024 )) || { echo 'Insufficient free disk for swap.' >&2; exit 2; }
+    umask 077
+    dd if=/dev/zero of=/swapfile bs=1M count=2048 status=none
+    chmod 600 /swapfile
+    mkswap /swapfile
+  fi
   swapon /swapfile
   grep -q '^/swapfile ' /etc/fstab || echo '/swapfile none swap sw 0 0' >>/etc/fstab
+  sysctl -w vm.swappiness=10
+  printf 'vm.swappiness=10\n' >/etc/sysctl.d/99-mibebi.conf
 fi
-sysctl -w vm.swappiness=10
-grep -q '^vm.swappiness=10$' /etc/sysctl.d/99-mibebi.conf 2>/dev/null || echo 'vm.swappiness=10' >/etc/sysctl.d/99-mibebi.conf
 echo 'Bootstrap complete.'
