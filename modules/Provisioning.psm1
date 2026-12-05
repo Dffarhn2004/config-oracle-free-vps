@@ -47,8 +47,8 @@ function Test-ShapeConfiguration($Candidate,$Discovery) {
     if (!$s -or !$s.ocpuOptions -or !$s.memoryOptions) { return $false }
     $cpu=$s.ocpuOptions; $mem=$s.memoryOptions
     $cpuMin=[double]$cpu.min; $cpuMax=[double]$cpu.max
-    $memMin=$mem.min; if($null -eq $memMin){$memMin=$mem.'min-in-g-bs'}
-    $memMax=$mem.max; if($null -eq $memMax){$memMax=$mem.'max-in-g-bs'}
+    $memMin=$mem.min; if($null -eq $memMin){$memMin=$mem.'min-in-g-bs'}; if($null -eq $memMin){$memMin=$mem.'min-in-gbs'}
+    $memMax=$mem.max; if($null -eq $memMax){$memMax=$mem.'max-in-g-bs'}; if($null -eq $memMax){$memMax=$mem.'max-in-gbs'}; if($null -eq $memMin -or $null -eq $memMax){return $false}
     $minPerCpu=$mem.'min-per-ocpu-in-gbs'; $maxPerCpu=$mem.'max-per-ocpu-in-gbs'
     $cpuOK=([double]$Candidate.ocpus -ge $cpuMin -and [double]$Candidate.ocpus -le $cpuMax)
     $maxAllowed=[double]$memMax; if($maxPerCpu){$maxAllowed=[math]::Min($maxAllowed,[double]$Candidate.ocpus*[double]$maxPerCpu)}
@@ -115,7 +115,7 @@ function Initialize-ProvisionState($State) {
 }
 function Get-CandidateQueue($Discovery) {
     $queue=@()
-    foreach($fd in @('AUTO')+@($Discovery.faultDomains)){
+    foreach($fd in (@('AUTO')+@($Discovery.faultDomains | Sort-Object -Unique))){
         foreach($c in Get-ProvisionMatrix){
             $queue+=[pscustomobject]@{shape=$c.shape;ocpus=$c.ocpus;memoryGB=$c.memoryGB;architecture=$c.architecture;faultDomain=$fd;key=("$fd|"+$c.shape+'|'+$c.ocpus+'|'+$c.memoryGB)}
         }
