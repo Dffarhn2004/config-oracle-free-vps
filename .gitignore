@@ -17,3 +17,11 @@ tests/runtime-*
 *.tmp
 *.bak
 *.pub
+
+# Local secrets and generated evidence
+*.dpapi.json
+backups/
+secrets/
+*.tfstate*
+*.log
+reports/local/
