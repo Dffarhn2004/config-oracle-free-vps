@@ -1,5 +1,10 @@
 $ErrorActionPreference='Stop'
-$project=(Split-Path $PSScriptRoot -Parent).Replace('\','\\')
-$candidates=@(Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -match [regex]::Escape($project) -and $_.CommandLine -match '(?i)(monitor|provision)\.ps1' })
-if ($candidates.Count) { throw 'A worker process was found. Stop it from its owning terminal after reviewing its status; this script never kills unrelated processes.' }
-Write-Host 'No project worker process was found. No OCI resources were changed.'
+$root=Split-Path $PSScriptRoot -Parent
+Import-Module (Join-Path $root 'modules\Common.psm1') -Force
+$state=Get-State
+# Marker is independent of the worker's state snapshots; do not kill an in-flight request.
+$marker=Join-Path $root 'state\stop.request'
+New-Item -ItemType Directory -Path (Split-Path $marker) -Force | Out-Null
+[IO.File]::WriteAllText($marker,(Get-Date).ToUniversalTime().ToString('o'))
+Write-Host 'Stop marker saved. The provisioning worker will stop before its next request. An already submitted OCI operation may continue.'
+Write-Host 'After reconciling OCI, remove state\stop.request manually to resume.'
