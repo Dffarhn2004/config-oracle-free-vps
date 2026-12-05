@@ -22,7 +22,7 @@ function ConvertFrom-WahaSecureString($Encrypted) {
     $ptr=[Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
     try{return [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr)}finally{[Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr)}
 }
-function Get-WahaCredentials([string]$InstanceId) {
+function Get-WahaCredentials([string]$InstanceId,[switch]$ExistingOnly) {
     if(!$InstanceId){throw 'Instance ID is required for credential scope.'}
     $hasher=[Security.Cryptography.SHA256]::Create()
     try{$scope=[BitConverter]::ToString($hasher.ComputeHash([Text.Encoding]::UTF8.GetBytes($InstanceId))).Replace('-','').ToLowerInvariant()}finally{$hasher.Dispose()}
@@ -36,6 +36,7 @@ function Get-WahaCredentials([string]$InstanceId) {
         $existing=Get-Content -LiteralPath $path -Raw|ConvertFrom-Json
         return [pscustomobject]@{apiKey=(ConvertFrom-WahaSecureString $existing.apiKey);dashboardPassword=(ConvertFrom-WahaSecureString $existing.dashboardPassword)}
     }
+    if($ExistingOnly){throw 'No saved credentials for this instance. Complete deployment first.'}
     $rng=[Security.Cryptography.RandomNumberGenerator]::Create()
     try{
         $apiBytes=New-Object byte[] 32;$rng.GetBytes($apiBytes)
