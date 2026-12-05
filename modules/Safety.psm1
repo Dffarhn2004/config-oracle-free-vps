@@ -19,6 +19,7 @@ function Assert-NoProvisioningLock {
 function Assert-AlwaysFreeCandidate($Candidate, $Discovery, $Config) {
     if (!$Discovery.freeTierStatusVerified -or !$Discovery.imageEligible) { throw 'Always Free resource/image eligibility is unverified; refusing launch.' }
     if (!$Discovery.storage.verified -or ([double]$Discovery.storage.usedGB + [double]$Config.bootVolumeSizeGB) -gt 200) { throw 'Block volume eligibility or remaining quota is unverified/exhausted.' }
+    if($Config.bootVolumeVPUsPerGB -and $Config.bootVolumeVPUsPerGB -ne 10){throw 'Unapproved volume performance.'}
     if ($Candidate.shape -eq 'VM.Standard.A1.Flex') {
         if (!$Discovery.a1Usage.verified) { throw 'A1 usage is unverified; refusing launch.' }
         if (([double]$Discovery.a1Usage.ocpus + [double]$Candidate.ocpus) -gt 2 -or ([double]$Discovery.a1Usage.memoryGB + [double]$Candidate.memoryGB) -gt 12) { throw 'A1 candidate exceeds Always Free account entitlement.' }
@@ -28,6 +29,7 @@ function Assert-AlwaysFreeCandidate($Candidate, $Discovery, $Config) {
 }
 function Test-DiscoverySafety($Discovery, $Config) {
     $issues = [Collections.Generic.List[string]]::new()
+    foreach($issue in @($Discovery.blockers)){if($issue){$issues.Add([string]$issue)}}
     if (!$Discovery.authenticated) { $issues.Add('OCI authentication failed.') }
     if ($Discovery.homeRegion -ne $Config.region) { $issues.Add('Configured region does not match tenancy home region.') }
     if (!$Discovery.instanceInventoryVerified) { $issues.Add('Compute instance inventory is unverified; existing instances and target duplication cannot be ruled out.') }
