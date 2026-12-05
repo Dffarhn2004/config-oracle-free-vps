@@ -62,7 +62,7 @@ function Get-DiscoverySnapshot($Config) {
         $data.targetInstances=@($active | Where-Object 'display-name' -eq $Config.instanceName | ForEach-Object { [pscustomobject]@{id=$_.id;shape=$_.shape;state=$_.'lifecycle-state';created=$_.'time-created';requestIntent=$_.'freeform-tags'.mibebiRequestIntent} })
         $data.a1Usage.verified=$true; $data.e2Usage.verified=$true
         foreach ($inst in $active) {
-            if ($inst.shape -eq 'VM.Standard.A1.Flex') { $data.a1Usage.instances++; $data.a1Usage.ocpus += [double]$inst.'shape-config'.ocpus; $data.a1Usage.memoryGB += [double]$inst.'shape-config'.'memory-in-gbs' }
+            if ($inst.shape -eq 'VM.Standard.A1.Flex') { $data.a1Usage.instances++; if(!$inst.'shape-config'.ocpus -or !$inst.'shape-config'.'memory-in-gbs'){$data.a1Usage.verified=$false}else{$data.a1Usage.ocpus += [double]$inst.'shape-config'.ocpus; $data.a1Usage.memoryGB += [double]$inst.'shape-config'.'memory-in-gbs'} }
             elseif ($inst.shape -eq 'VM.Standard.E2.1.Micro') { $data.e2Usage.instances++ }
         }
     } else { $data.blockers+='Compute instance inventory could not be verified.'; $data.apiErrors.computeInstances=$instances.error }
@@ -104,7 +104,7 @@ function Get-DiscoverySnapshot($Config) {
     $candidateImages=@(); $candidateShapes=@()
     foreach ($shapeName in @('VM.Standard.A1.Flex','VM.Standard.E2.1.Micro')) {
         $img=Invoke-OciJson @('compute','image','list','--compartment-id',$tenancy,'--shape',$shapeName,'--operating-system','Canonical Ubuntu','--operating-system-version',$Config.ubuntuVersion,'--all') -Optional
-        if ($img.ok -ne $false) { $candidateImages+=@($img.data | Where-Object { $_.'lifecycle-state' -eq 'AVAILABLE' } | ForEach-Object { [pscustomobject]@{id=$_.id;name=$_."display-name";shape=$shapeName;os=$_."operating-system";version=$_."operating-system-version";sizeGB=[math]::Ceiling([double]$_."size-in-mbs"/1024)} }) }
+        if ($img.ok -ne $false) { $candidateImages+=@($img.data | Where-Object { $_.'lifecycle-state' -eq 'AVAILABLE' -and $null -eq $_.'compartment-id' -and $_.'display-name' -match '^Canonical-Ubuntu-24\.04' } | ForEach-Object { [pscustomobject]@{id=$_.id;name=$_."display-name";shape=$shapeName;os=$_."operating-system";version=$_."operating-system-version";sizeGB=[math]::Ceiling([double]$_."size-in-mbs"/1024)} }) }
         $sh=Invoke-OciJson @('compute','shape','list','--compartment-id',$tenancy,'--availability-domain',$data.availabilityDomain,'--shape',$shapeName,'--all') -Optional
         if ($sh.ok -ne $false) { $candidateShapes+=@($sh.data | ForEach-Object { $shapeName=$_.shape; if(!$shapeName){$shapeName=$_.name}; [pscustomobject]@{name=$shapeName;ocpuOptions=$_."ocpu-options";memoryOptions=$_."memory-options";isFlexible=$_."is-flexible"} }) }
     }
