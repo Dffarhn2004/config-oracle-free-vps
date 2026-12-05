@@ -14,8 +14,10 @@ function Assert-ConfigInvariants($Config) {
     }
     if ($Config.region -ne 'ap-singapore-1') { throw 'Safety invariant failed: region must remain ap-singapore-1.' }
     if ($Config.maxInstances -ne 1 -or $Config.maxConcurrentProvisioningRequests -ne 1) { throw 'Safety invariant failed: instance and concurrency limits must equal one.' }
-    if ($Config.bootVolumeSizeGB -lt 50 -or $Config.bootVolumeSizeGB -gt 200) { throw 'Boot volume size is outside the Always Free allowance.' }
+    if ($Config.bootVolumeSizeGB -ne 50) { throw 'Only the approved 50 GB boot volume is allowed.' }
     if ($Config.bootVolumeVPUsPerGB -ne 10) { throw 'Only balanced boot volume performance is approved.' }
+    if($Config.retryIntervalMinutes -lt 60 -or $Config.maxRateLimitBackoffMinutes -lt 60 -or $Config.maxTotalLaunchAttempts -lt 1 -or $Config.maxTotalLaunchAttempts -gt 20 -or $Config.maxConsecutiveRateLimits -lt 1 -or $Config.maxConsecutiveRateLimits -gt 4 -or $Config.monitoringDurationHours -lt 24 -or $Config.freeTierConfirmationMaxHours -gt 24 -or $Config.freeTierConfirmationMaxHours -le 0){throw 'Unsafe provisioning/retry/monitoring policy.'}
+    if($Config.profile -ne 'DEFAULT'){throw 'Only the verified DEFAULT OCI profile is supported.'}
     if ($Config.capacityType -ne 'ON_DEMAND') { throw 'Only on-demand capacity is allowed.' }
 }
 function Write-ProjectLog([string]$Message, [string]$Level = 'INFO') {
@@ -30,11 +32,11 @@ function Save-JsonAtomic($Object, [string]$Path) {
     if (!(Test-Path $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
     $tmp = "$Path.$([guid]::NewGuid().ToString('N')).tmp"
     [IO.File]::WriteAllText($tmp, (ConvertTo-Json -InputObject $Object -Depth 40), [Text.UTF8Encoding]::new($false))
-    Move-Item -LiteralPath $tmp -Destination $Path -Force
+    try { if([IO.File]::Exists($Path)){[IO.File]::Replace($tmp,$Path,$null)}else{[IO.File]::Move($tmp,$Path)} } finally { if(Test-Path -LiteralPath $tmp){Remove-Item -LiteralPath $tmp -Force} }
 }
 function Get-State {
     $path = Join-Path $script:ProjectRoot 'state\state.json'
-    if (Test-Path $path) { return Get-Content -LiteralPath $path -Raw | ConvertFrom-Json }
+    if (Test-Path $path) { $existing=Get-Content -LiteralPath $path -Raw | ConvertFrom-Json; if(!$existing.PSObject.Properties['schemaVersion'] -or $existing.schemaVersion -ne 1 -or !$existing.PSObject.Properties['attempts'] -or !$existing.PSObject.Properties['instanceId']){throw 'Invalid or unsupported local state schema. Do not provision until state is reconciled.'}; return $existing }
     return [pscustomobject]@{ schemaVersion=1; status='NEW'; createdAt=(Get-Date).ToUniversalTime().ToString('o'); nextAllowedRequestAt=$null; rateLimitBackoffMinutes=0; attempts=@(); instanceId=$null; phase='Preflight'; blockers=@(); lastPreflightAt=$null; lastProvisioningAttemptAt=$null; capacityReport=$null; deploymentStatus='NOT_STARTED'; monitoringStatus='NOT_STARTED'; monitoringStartedAt=$null; monitoringCompletedAt=$null; monitoringPid=$null; serverPublicAddress=$null; stopRequested=$false }
 }
 function Set-State($State) { Save-JsonAtomic $State (Join-Path $script:ProjectRoot 'state\state.json') }
