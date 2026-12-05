@@ -2,6 +2,10 @@ $script:ProjectRoot=Split-Path $PSScriptRoot -Parent
 function Write-Report([string]$Name,[string[]]$Lines){
     $dir=Join-Path $script:ProjectRoot 'reports'
     New-Item -ItemType Directory -Force -Path $dir|Out-Null
+    if($Name.EndsWith('.md')){
+        $identity=@(Get-Content -LiteralPath (Join-Path $script:ProjectRoot 'README.md') | Where-Object {$_ -match '^(Nama|NIM):'} | Select-Object -First 2)
+        if($identity.Count){$Lines=$identity+@('')+$Lines}
+    }
     [IO.File]::WriteAllLines((Join-Path $dir $Name),$Lines,[Text.UTF8Encoding]::new($true))
 }
 function Get-ReportDiscovery {
@@ -33,8 +37,8 @@ function New-ProjectReports($Config) {
     Write-Report '04-error-evidence.md' $err
     $csv=Join-Path $script:ProjectRoot 'reports\02-provisioning-attempts.csv'
     if($attempts.Count){
-        $attempts | ForEach-Object {[pscustomobject]@{attempt=$_.attempt;datetime=$_.startedAt;region=$_.region;fault_domain=$_.faultDomain;shape=$_.shape;ocpu=$_.ocpus;ram_gb=$_.memoryGB;boot_volume_gb=$_.bootVolumeGB;duration_seconds=$_.durationSeconds;http_code=$_.httpCode;error_message=(Get-SanitizedError $_.error);result=$_.result;retry_decision=$_.retryDecision;next_allowed_retry=$_.nextAllowedAt}} | Export-Csv -LiteralPath $csv -Encoding utf8 -NoTypeInformation
-    }elseif(!(Test-Path $csv)){Write-Report '02-provisioning-attempts.csv' @('attempt,datetime,region,fault_domain,shape,ocpu,ram_gb,boot_volume_gb,duration_seconds,http_code,error_message,result,retry_decision,next_allowed_retry')}
+        $attempts | ForEach-Object {[pscustomobject]@{attempt=$_.attempt;datetime=$_.startedAt;region=$_.region;availability_domain=$_.availabilityDomain;fault_domain=$_.faultDomain;shape=$_.shape;ocpu=$_.ocpus;ram_gb=$_.memoryGB;boot_volume_gb=$_.bootVolumeGB;duration_seconds=$_.durationSeconds;http_code=$_.httpCode;error_message=(Get-SanitizedError $_.error);result=$_.result;retry_decision=$_.retryDecision;next_allowed_retry=$_.nextAllowedAt}} | Export-Csv -LiteralPath $csv -Encoding utf8 -NoTypeInformation
+    }elseif(!(Test-Path $csv)){Write-Report '02-provisioning-attempts.csv' @('attempt,datetime,region,availability_domain,fault_domain,shape,ocpu,ram_gb,boot_volume_gb,duration_seconds,http_code,error_message,result,retry_decision,next_allowed_retry')}
     $spec=@('# Spesifikasi Server','')
     if($s.serverSpecification){$spec+=@("Shape: $($s.serverSpecification.shape)","OCPU: $($s.serverSpecification.ocpus)","RAM GB: $($s.serverSpecification.memoryGB)","Architecture: $($s.serverSpecification.architecture)")}
     elseif($s.instanceId){$spec+='Launch tercatat; spesifikasi aktual menunggu verifikasi instance RUNNING.'}else{$spec+='Belum ada instance yang tercatat.'}
