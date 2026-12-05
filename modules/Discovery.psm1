@@ -59,7 +59,7 @@ function Get-DiscoverySnapshot($Config) {
         $data.instanceInventoryVerified=$true
         $active=@($instances.data | Where-Object { $_.'lifecycle-state' -notin @('TERMINATED','TERMINATING') })
         $data.liveInstanceCount=$active.Count
-        $data.targetInstances=@($active | Where-Object 'display-name' -eq $Config.instanceName | ForEach-Object { [pscustomobject]@{id=$_.id;shape=$_.shape;state=$_.'lifecycle-state';created=$_.'time-created'} })
+        $data.targetInstances=@($active | Where-Object 'display-name' -eq $Config.instanceName | ForEach-Object { [pscustomobject]@{id=$_.id;shape=$_.shape;state=$_.'lifecycle-state';created=$_.'time-created';requestIntent=$_.'freeform-tags'.mibebiRequestIntent} })
         $data.a1Usage.verified=$true; $data.e2Usage.verified=$true
         foreach ($inst in $active) {
             if ($inst.shape -eq 'VM.Standard.A1.Flex') { $data.a1Usage.instances++; $data.a1Usage.ocpus += [double]$inst.'shape-config'.ocpus; $data.a1Usage.memoryGB += [double]$inst.'shape-config'.'memory-in-gbs' }
