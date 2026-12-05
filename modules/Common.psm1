@@ -15,6 +15,7 @@ function Assert-ConfigInvariants($Config) {
     if ($Config.region -ne 'ap-singapore-1') { throw 'Safety invariant failed: region must remain ap-singapore-1.' }
     if ($Config.maxInstances -ne 1 -or $Config.maxConcurrentProvisioningRequests -ne 1) { throw 'Safety invariant failed: instance and concurrency limits must equal one.' }
     if ($Config.bootVolumeSizeGB -lt 50 -or $Config.bootVolumeSizeGB -gt 200) { throw 'Boot volume size is outside the Always Free allowance.' }
+    if ($Config.bootVolumeVPUsPerGB -ne 10) { throw 'Only balanced boot volume performance is approved.' }
     if ($Config.capacityType -ne 'ON_DEMAND') { throw 'Only on-demand capacity is allowed.' }
 }
 function Write-ProjectLog([string]$Message, [string]$Level = 'INFO') {
@@ -41,30 +42,47 @@ function Invoke-OciJson([string[]]$Arguments, [switch]$Optional) {
     if (!$script:CredentialAclVerified) { Assert-OciCredentialAcls; $script:CredentialAclVerified=$true }
     $oldPreference=$ErrorActionPreference
     $oldModulePath=$env:PSModulePath
-    $oldAclWarning=$env:OCI_CLI_SUPPRESS_FILE_PERMISSIONS_WARNING
-    $ErrorActionPreference='Continue'
-    $env:PSModulePath=(Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\Modules')+';'+(Join-Path $env:ProgramFiles 'WindowsPowerShell\Modules')
-    try { $output = & oci @Arguments --region 'ap-singapore-1' --connection-timeout 10 --read-timeout 20 --max-retries 0 --output json 2>&1 }
-    finally {
+    $stderrPath=[IO.Path]::GetTempFileName()
+    $exit=-1; $stdout=''; $stderr=''
+    try {
+        $ErrorActionPreference='Continue'
+        $env:PSModulePath=(Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\Modules')+';'+(Join-Path $env:ProgramFiles 'WindowsPowerShell\Modules')
+        $output = & oci @Arguments --profile DEFAULT --region ap-singapore-1 --connection-timeout 10 --read-timeout 30 --max-retries 0 --output json 2> $stderrPath
+        $exit=$LASTEXITCODE
+        $stdout=($output -join "`n").Trim()
+        $stderr=[string](Get-Content -LiteralPath $stderrPath -Raw -ErrorAction SilentlyContinue)
+    } finally {
         $ErrorActionPreference=$oldPreference
         $env:PSModulePath=$oldModulePath
-        if ($null -eq $oldAclWarning) { Remove-Item Env:OCI_CLI_SUPPRESS_FILE_PERMISSIONS_WARNING -ErrorAction SilentlyContinue } else { $env:OCI_CLI_SUPPRESS_FILE_PERMISSIONS_WARNING=$oldAclWarning }
+        Remove-Item -LiteralPath $stderrPath -Force -ErrorAction SilentlyContinue
     }
-    $exit = $LASTEXITCODE
-    $joined = ($output | ForEach-Object { [string]$_ }) -join "`n"
-    $dataIndex = $joined.LastIndexOf('"data"')
-    $start = if($dataIndex -ge 0){$joined.LastIndexOf('{',$dataIndex)}else{-1}
-    if ($start -ge 0) {
-        try { return ($joined.Substring($start) | ConvertFrom-Json) } catch { }
+    $isList=$Arguments.Count -ge 3 -and $Arguments[2] -eq 'list'
+    try {
+        if($exit -ne 0){throw "OCI exit $exit : $stderr $stdout"}
+        # OCI CLI render() omits data for empty lists, sometimes emitting no stdout.
+        # This is accepted only for successful explicit list operations, not GET/launch.
+        if([string]::IsNullOrWhiteSpace($stdout)){
+            if($isList -and ($stderr -notmatch '(?i)error|exception|429|TooManyRequests|not authorized|not authenticated|traceback')){
+                return [pscustomobject]@{ok=$true;data=@()}
+            }
+            throw "OCI returned no JSON: $stderr"
+        }
+        $obj=ConvertFrom-Json -InputObject $stdout -ErrorAction Stop
+        if($null -eq $obj -or $obj -is [array]){throw 'Expected OCI response object.'}
+        if(!$obj.PSObject.Properties['data']){
+            if($isList -and !@($obj.PSObject.Properties.Name | Where-Object {$_ -notmatch '^opc-|^etag$'}).Count -and !$obj.PSObject.Properties['opc-next-page']){
+                return [pscustomobject]@{ok=$true;data=@()}
+            }
+            throw 'OCI response lacks data.'
+        }
+        if($isList -and ($null -eq $obj.data -or $obj.data -isnot [array])){throw 'Expected list data array.'}
+        if(!$isList -and $null -eq $obj.data){throw 'OCI response data is null.'}
+        return $obj
+    } catch {
+        $err=Get-SanitizedError ($_.Exception.Message)
+        if($Optional){return [pscustomobject]@{ok=$false;error=$err;status=$exit}}
+        throw "OCI command failed: $err"
     }
-    if ($exit -ne 0 -or $start -lt 0) {
-        $err = Get-SanitizedError $joined
-        if ([string]::IsNullOrWhiteSpace($err)) { $err="OCI CLI returned no JSON data (exit $exit)." }
-        if ($Optional) { return [pscustomobject]@{ ok=$false; error=$err; status=$exit } }
-        throw "OCI command failed (exit $exit): $err"
-    }
-    if ($Optional) { return [pscustomobject]@{ ok=$false; error='Invalid OCI JSON response'; status=$exit } }
-    throw 'OCI command returned invalid JSON.'
 }
 function Assert-OciCredentialAcls {
     $profile=Get-OciProfileValues
@@ -84,7 +102,7 @@ function Assert-OciCredentialAcls {
 }
 function Get-SanitizedError([string]$Text) {
     $safe = $Text -replace '(?i)ocid1\.[^\s,;]+','[OCID-REDACTED]' -replace '(?i)((?:key|token|secret|authorization)[^=:\s]*\s*[=:]\s*)\S+','$1[REDACTED]'
-    return (($safe -split "`n" | Select-Object -Last 8) -join ' ').Trim()
+    return (($safe -replace '[\r\n]+',' ').Trim())
 }
 function Classify-OciResponse([int]$HttpCode,[string]$Message,[switch]$TimedOut) {
     if ($TimedOut -or $Message -match '(?i)timed out|timeout|connection reset') { return 'TIMEOUT' }
