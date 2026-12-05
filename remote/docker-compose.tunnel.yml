@@ -1,0 +1,19 @@
+# Optional overlay: use only with an explicitly authorized, remotely managed
+# Cloudflare Tunnel dedicated to this WAHA origin. Never reuse unrelated routes.
+services:
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    user: "65532:65532"
+    command: ["tunnel", "--no-autoupdate", "run", "--token-file", "/run/secrets/tunnel-token"]
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    volumes:
+      - ./secrets/cloudflare-token:/run/secrets/tunnel-token:ro
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "3"
