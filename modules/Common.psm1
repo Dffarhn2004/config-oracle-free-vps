@@ -80,7 +80,18 @@ function Invoke-OciJson([string[]]$Arguments, [switch]$Optional) {
         return $obj
     } catch {
         $err=Get-SanitizedError ($_.Exception.Message)
-        if($Optional){return [pscustomobject]@{ok=$false;error=$err;status=$exit}}
+        if($Optional){
+            if((Classify-OciResponse 0 $err) -eq 'RATE_LIMIT'){
+                $state=Get-State
+                $minutes=[math]::Max(60,[math]::Min(240,2*[int]$state.rateLimitBackoffMinutes))
+                if($err -match '(?i)retry-after\s*[:=]\s*(\d+)'){$minutes=[math]::Max($minutes,[math]::Ceiling([double]$Matches[1]/60))}
+                $state.rateLimitBackoffMinutes=$minutes
+                $state.nextAllowedRequestAt=(Get-Date).ToUniversalTime().AddMinutes($minutes).ToString('o')
+                Set-State $state
+                throw "Discovery throttled. No further requests until $($state.nextAllowedRequestAt)."
+            }
+            return [pscustomobject]@{ok=$false;error=$err;status=$exit}
+        }
         throw "OCI command failed: $err"
     }
 }
@@ -109,7 +120,8 @@ function Classify-OciResponse([int]$HttpCode,[string]$Message,[switch]$TimedOut)
     if ($HttpCode -eq 429 -or $Message -match '(?i)TooManyRequests|\b429\b') { return 'RATE_LIMIT' }
     if ($HttpCode -eq 401 -or $Message -match '(?i)NotAuthenticated|\b401\b') { return 'AUTHENTICATION' }
     if ($HttpCode -eq 403 -or $Message -match '(?i)NotAuthorized|\b403\b') { return 'AUTHORIZATION' }
-    if (($HttpCode -eq 500 -or $Message -match '\b500\b') -and $Message -match '(?i)capacity') { return 'CAPACITY' }
+    if ($Message -match '(?i)OutOfHostCapacity|Out of (host )?capacity') { return 'CAPACITY' }
+    if ($HttpCode -eq 400 -or $Message -match '(?i)InvalidParameter|\b400\b') { return 'INVALID_REQUEST' }
     if ($HttpCode -ge 200 -and $HttpCode -lt 300) { return 'SUCCESS' }
     return 'UNEXPECTED'
 }
