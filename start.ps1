@@ -17,6 +17,14 @@ Import-Module (Join-Path $ProjectRoot 'modules\Deployment.psm1') -Force
 Import-Module (Join-Path $ProjectRoot 'modules\Monitoring.psm1') -Force
 Import-Module (Join-Path $ProjectRoot 'modules\Reporting.psm1') -Force
 $config = Get-ProjectConfig
+# Serialize workflow mutations, not just LaunchInstance. Status remains read-only.
+$workflowMutex=[Threading.Mutex]::new($false,'Local\MibebiOracleWorkflowV2')
+$workflowHeld=$false
+try{
+    if($Mode -ne 'Status'){
+        try{$workflowHeld=$workflowMutex.WaitOne(0)}catch [Threading.AbandonedMutexException]{$workflowHeld=$true}
+        if(!$workflowHeld){throw 'Another Mibebi workflow is active. Use Status or scripts\stop.ps1.'}
+    }
 # A local attestation is not an OCI API result. It records the operator's
 # current Console verification and expires after the configured interval.
 if($ConfirmFreeTier){
@@ -43,4 +51,8 @@ switch ($Mode) {
         }elseif($ConfirmProvisioning){Invoke-GuardedProvisioning -Config $config -Confirmed}
         else{throw 'Use -Mode Resume -ConfirmProvisioning to resume authorized provisioning; no launch submitted.'}
     }
+}
+}finally{
+    if($workflowHeld){$workflowMutex.ReleaseMutex()}
+    $workflowMutex.Dispose()
 }
