@@ -1,0 +1,19 @@
+# Credentials and keys
+*.key
+*.pem
+*.ppk
+*.p12
+*.pfx
+.oci/
+.env
+.env.*
+!*.example
+# Runtime state and logs may contain cloud identifiers
+state/*
+!state/.gitkeep
+logs/*
+reports/evidence/*
+tests/runtime-*
+*.tmp
+*.bak
+*.pub
