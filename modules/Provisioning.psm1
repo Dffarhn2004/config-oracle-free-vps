@@ -130,6 +130,7 @@ function Wait-ProvisionCooldown($State) {
     if(!$State.nextAllowedRequestAt){return}
     $until=[datetime]::Parse($State.nextAllowedRequestAt).ToUniversalTime()
     while((Get-Date).ToUniversalTime() -lt $until){
+        if(Test-Path (Join-Path $script:ProjectRoot 'state\stop.request')){throw 'Stop marker present; provisioning paused.'}
         $remaining=[math]::Ceiling(($until-(Get-Date).ToUniversalTime()).TotalSeconds)
         Write-ProjectLog "Cooldown active until $($State.nextAllowedRequestAt); Ctrl+C safely pauses this run."
         Start-Sleep -Seconds ([int][math]::Min(60,[math]::Max(1,$remaining)))
@@ -152,8 +153,9 @@ function Invoke-GuardedProvisioning($Config,[switch]$Confirmed) {
         if(!$held){throw 'Another provisioning worker holds the local mutex.'}
         $state=Initialize-ProvisionState (Get-State)
         while($true){
-            if($state.stopRequested){Write-ProjectLog 'Stop requested. No further launch.';return}
+            if($state.stopRequested -or (Test-Path (Join-Path $script:ProjectRoot 'state\stop.request'))){Write-ProjectLog 'Stop requested. No further launch.';return}
             Wait-ProvisionCooldown $state
+            if(Test-Path (Join-Path $script:ProjectRoot 'state\stop.request')){return}
             Assert-NoActiveLegacyProvisioning
             $d=Get-DiscoverySnapshot $Config
             if(!$d.instanceInventoryVerified -or !$d.jobInventoryVerified){
@@ -200,6 +202,7 @@ function Invoke-GuardedProvisioning($Config,[switch]$Confirmed) {
                     Add-CandidateOutcome $state $candidate 'UNAVAILABLE' 'Capacity report indicated unavailable';continue
                 }
             }
+            if(Test-Path (Join-Path $script:ProjectRoot 'state\stop.request')){return}
             $publicKey=Get-Content -LiteralPath (Join-Path $script:ProjectRoot $Config.sshPublicKeyPath) -Raw
             if($publicKey -notmatch '^(ssh-rsa|ssh-ed25519|ecdsa-sha2-nistp\d+)\s+'){throw 'SSH public key format is invalid.'}
             $token=[guid]::NewGuid().ToString('N')
